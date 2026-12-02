@@ -2,55 +2,56 @@
 
 [![CI](https://github.com/erisleci/kosovo-import-cost/actions/workflows/ci.yml/badge.svg)](https://github.com/erisleci/kosovo-import-cost/actions/workflows/ci.yml)
 
-This Chrome extension adds a "Kosovo cost" button to Amazon.com product pages, search results, and the shopping cart. Clicking the button opens a floating calculator prefilled with the product price, Paketos air shipping, Kosovo customs duty, VAT, and landed cost in EUR.
+This Chrome extension adds a "Kosovo cost" button to Amazon.com product pages, search results, and the shopping cart. Click it to calculate the total cost in EUR, including Paketos air shipping from the US, Kosovo customs duty, and VAT.
 
-Ordering from Amazon.com to Kosovo through a US freight forwarder such as Paketos involves costs that never appear on the listing. Shipping depends on the parcel weight, rounded up to whole pounds. Customs duty depends on which of 10,610 Kosovo tariff lines applies. VAT applies to the customs value plus duty, and a discount lowers what you pay without lowering the customs value. The extension reads what Amazon provides, calls two models through OpenRouter to fill in the missing tariff line and shipped package weight, and computes the full landed cost on the page. The two model calls cost about $0.0003 per product.
+The extension reads the price and product details from Amazon, then calls two OpenRouter models to find the Kosovo tariff code and estimate the shipped package weight. Both calls together cost about $0.0003 per product.
 
 <!-- screenshot: calculator panel open on an Amazon.com product page showing the tariff line, estimated package weight, and landed cost breakdown -->
 
-## Two-step tariff classification
+## Tariff classification
 
-The extension bundles a trimmed copy of Kosovo's 10,610-line customs tariff from `dogana.rks-gov.net/CustomsFee` and classifies products in up to two steps using [jev](https://openrouter.ai/docs/guides/community/jev-tutorial) (`typesafe/jev-1.13`) through OpenRouter. jev answers a multiple-choice question with a probability for each option.
+The extension bundles a trimmed copy of Kosovo's 10,610-line customs tariff from `dogana.rks-gov.net/CustomsFee`. To pick a tariff code, it calls [jev](https://openrouter.ai/docs/guides/community/jev-tutorial), model `typesafe/jev-1.13`, through OpenRouter. jev answers multiple-choice questions and returns a probability for each option.
 
-1. First, jev picks from 26 common product types, or `"other"`, using the product title and Amazon category breadcrumbs. If jev chooses one of the 26 types with at least 50% confidence, the extension uses its default tariff code directly.
-2. If confidence is below 50% and jev did not answer `"other"`, the extension takes up to three product types that scored at least 10% and collects the tariff lines in their six-digit subheadings. jev then picks the exact line in a second request, unless only one candidate exists.
+1. jev picks from 26 common product categories, or `"other"`, using the product title and Amazon breadcrumbs. If one category reaches 50% confidence, the extension uses its default tariff code.
+2. If confidence is below 50% and the answer is not `"other"`, the extension takes up to three categories that scored at least 10%. It collects the tariff lines under their six-digit subheadings, and jev picks the exact line in a second call if more than one matches.
 
-The extension saves the chosen tariff code per product in `chrome.storage.local`, keyed by ASIN with a fallback to the product title, so it calls jev once per product. Manual changes replace the saved choice. Without an OpenRouter key, when jev fails, or when jev answers `"other"`, the extension falls back to keyword matching against the same 26 categories and opens tariff search automatically if nothing matches.
+The extension saves the result in `chrome.storage.local` by ASIN, or by product title if there is no ASIN, so it only classifies each product once. Any manual change overwrites the saved code. When you have no OpenRouter key, or when jev fails or returns `"other"`, the extension matches keywords against the same 26 categories. If nothing matches, it opens tariff search.
 
 ## Package weight estimation
 
-Paketos bills by shipped parcel weight, while Amazon listings often show only bare item weight or omit weight altogether. When Amazon lists a package weight that is at least as heavy as the listed item weight, the extension uses it directly.
+Paketos charges by shipped package weight, but Amazon listings often show only the item weight or leave out weight. When Amazon lists a package weight at least as heavy as the item weight, the extension uses it.
 
-Otherwise, the service worker asks `openai/gpt-4.1-mini` through OpenRouter to estimate the total shipped parcel weight, including retail packaging, accessories, and Amazon's outer shipping box. It sends the title, category breadcrumbs, listed weights, dimensions, and box contents when present. The extension saves estimates and manual edits per product in `chrome.storage.local` so each product costs one estimate. Without an OpenRouter key, it falls back to Amazon's listed weight when available.
+Otherwise, the extension asks `openai/gpt-4.1-mini` through OpenRouter to estimate the shipped package weight, including the retail box, accessories, and Amazon's shipping box. It sends the product title, breadcrumbs, listed weights, dimensions, and box contents when the page includes them. The extension saves estimates and manual edits in `chrome.storage.local`, so it only estimates each product once. Without an OpenRouter key, it uses Amazon's listed weight if one is on the page.
 
-The estimate is optional. A checkbox in the options turns automatic estimates off, and the calculator then uses Amazon's listed weight. You can still click "Estimate" in the calculator to ask for one product.
+Automatic weight estimates are optional. Turn them off in the options page to use Amazon's listed weight by default. You can still click "Estimate" in the calculator for any single product.
 
 ## Cost per product
 
-Classifying a product and estimating its weight costs about $0.0003, so one dollar covers roughly 3,000 products. The extension saves both answers, so opening the same product again costs nothing.
+Classifying a product and estimating its weight costs about $0.0003, which comes to about 3,000 products per dollar. Because the extension saves both results, reopening the same product costs nothing.
 
-| Call                                                | Model          | Tokens per call             | Cost per call |
-| --------------------------------------------------- | -------------- | --------------------------- | ------------- |
-| Tariff line, first pass                             | jev            | 930 to 1,010 in             | $0.00004      |
-| Tariff line, second pass, only below 50% confidence | jev            | 1,410 to 1,530 in           | $0.00006      |
-| Package weight                                      | `gpt-4.1-mini` | 430 to 500 in, 30 to 60 out | $0.00026      |
+| Call                                          | Model          | Tokens per call                   | Cost per call |
+| --------------------------------------------- | -------------- | --------------------------------- | ------------- |
+| Tariff line first pass                        | jev            | 930 to 1,010 input                | $0.00004      |
+| Tariff line second pass, below 50% confidence | jev            | 1,410 to 1,530 input              | $0.00006      |
+| Package weight                                | `gpt-4.1-mini` | 430 to 500 input, 30 to 60 output | $0.00026      |
 
-These figures are measured, from OpenRouter's activity log. The extension made 35 calls between 22 and 27 November 2026, and they cost $0.004 in total. jev bills $0.042 per million input tokens and its output is free. `gpt-4.1-mini` bills $0.40 per million input tokens and $1.60 per million output tokens.
+These numbers come from OpenRouter's activity log. Thirty-five calls between 22 and 27 November 2026 cost $0.004 total. jev costs $0.042 per million input tokens, with free output tokens. `gpt-4.1-mini` costs $0.40 per million input tokens and $1.60 per million output tokens.
 
 ## Import cost calculation
 
-The calculator runs currency and tax arithmetic with `decimal.js` and half-up rounding to two decimal places:
+The calculator uses `decimal.js` with half-up rounding to two decimal places:
 
-- Customs value is the listed price before any discount, converted to EUR, plus Paketos freight and insurance. A discount lowers what you pay for the product, not the customs value.
+- Customs value is the listed price in EUR before any discount, plus Paketos shipping and insurance. Discounts lower what you pay for the product, not the customs value.
 - Customs duty is the tariff line's duty percentage of the customs value.
 - VAT is the tariff line's VAT percentage of the customs value plus duty.
-- Optional delivery outside Prishtina (€2.40) applies after tax, and an optional selling price in EUR computes profit or loss against the landed cost.
+- Delivery outside Prishtina adds €2.40 after tax.
+- Entering a selling price in EUR shows your profit or loss against the total cost.
 
-Paketos rounds parcel weight up to whole pounds, with a 1 lb minimum and a 30 lb limit, and adds insurance. Above 30 lb, the panel leaves shipping blank and prompts you to ask Paketos for a quote. The service worker fetches the USD/EUR exchange rate from the European Central Bank daily XML feed and caches it in `chrome.storage.local` for six hours.
+Paketos rounds package weight up to the next whole pound, from 1 lb to 30 lb, and adds insurance. Above 30 lb, the calculator leaves shipping blank and tells you to ask Paketos for a quote. The extension fetches the USD/EUR exchange rate from the European Central Bank daily XML feed and caches it in `chrome.storage.local` for six hours.
 
 ## Stack
 
-This Manifest V3 extension uses TypeScript, esbuild, and Vitest with no UI framework. It renders the calculator inside an open Shadow DOM so Amazon's stylesheets do not affect the panel layout. It requests only the `storage` permission and host access to `www.amazon.com`, `openrouter.ai`, and `www.ecb.europa.eu`, and keeps your OpenRouter API key in `chrome.storage.local`.
+This Manifest V3 extension uses TypeScript, esbuild, and Vitest, with no UI framework. The extension renders the calculator inside an open Shadow DOM so Amazon's styles do not affect its layout. It only asks for the `storage` permission and host access to `www.amazon.com`, `openrouter.ai`, and `www.ecb.europa.eu`. Your OpenRouter API key stays in `chrome.storage.local`.
 
 ## Installing locally
 
@@ -59,12 +60,12 @@ npm install
 npm run build
 ```
 
-Open `chrome://extensions`, turn on Developer mode, choose "Load unpacked", and select the `dist` folder. Click the extension's toolbar icon to open the options page, where you can add an OpenRouter API key, set delivery outside Prishtina as the default, turn automatic weight estimates off, or clear saved products.
+Open `chrome://extensions`, turn on Developer mode, click "Load unpacked", and select the `dist` folder. Click the extension icon in the toolbar to open the options page. There you can add your OpenRouter API key, enable delivery outside Prishtina by default, turn off automatic weight estimates, or clear saved products.
 
 ## Development
 
-- `npm run watch` rebuilds `dist` on edits and reloads the extension while an Amazon.com tab is open.
-- `npm test` runs the Vitest suite.
-- `npm run typecheck` runs the type checker.
-- `npm run check` runs the formatter check.
-- `npm run tariff` refreshes the bundled `public/tariff.json` table from Kosovo Customs.
+- `npm run watch` rebuilds `dist` on file changes and reloads the extension while an Amazon.com tab is open.
+- `npm test` runs the tests.
+- `npm run typecheck` runs the TypeScript type checker.
+- `npm run check` checks formatting with Prettier.
+- `npm run tariff` updates `public/tariff.json` from Kosovo Customs.
