@@ -6,7 +6,7 @@ This Chrome extension adds a "Kosovo cost" button to Amazon.com product pages, s
 
 The extension reads the price and product details from Amazon, then calls two OpenRouter models to find the Kosovo tariff code and estimate the shipped package weight. Both calls together cost about $0.0003 per product.
 
-<!-- screenshot: calculator panel open on an Amazon.com product page showing the tariff line, estimated package weight, and landed cost breakdown -->
+![The Kosovo cost calculator open on an Amazon.com product page for a MacBook Pro, showing tariff line 8471 30 0000, a 7.5 lb package weight, €76.30 Paketos shipping, customs duty, VAT, the ECB exchange rate, and the cost breakdown](docs/screenshot.png)
 
 ## Tariff classification
 
